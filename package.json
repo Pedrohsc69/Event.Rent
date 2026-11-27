@@ -1,0 +1,57 @@
+{
+  "name": "eventrent",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": "24.16.x",
+    "npm": "11.13.x"
+  },
+  "packageManager": "npm@11.13.0",
+  "scripts": {
+    "env:setup": "node scripts/setup-env.mjs",
+    "dev": "concurrently -k -n web,api npm:dev:web npm:dev:api",
+    "dev:web": "npm run dev --workspace @eventrent/web",
+    "dev:api": "npm run dev --workspace @eventrent/api",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run prisma:generate && npm run typecheck --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "format": "prettier --write . \"!.runtime/**\"",
+    "format:check": "prettier --check . \"!.runtime/**\"",
+    "test": "npm run test --workspace @eventrent/api",
+    "test:e2e": "npm run test:e2e --workspace @eventrent/api",
+    "test:db": "npm run test:db --workspace @eventrent/api",
+    "test:playwright": "node scripts/qa/run.mjs browser",
+    "test:lighthouse": "node scripts/qa/run.mjs lighthouse",
+    "test:k6": "node scripts/qa/run.mjs load",
+    "test:backup": "node scripts/qa/run.mjs backup",
+    "db:up": "docker compose up -d --wait postgres",
+    "db:stop": "docker compose stop postgres",
+    "db:logs": "docker compose logs --tail 100 postgres",
+    "prisma:generate": "npm run prisma:generate --workspace @eventrent/api",
+    "prisma:validate": "npm run prisma:validate --workspace @eventrent/api",
+    "prisma:migrate": "npm run prisma:migrate --workspace @eventrent/api --",
+    "prisma:deploy": "npm run prisma:deploy --workspace @eventrent/api",
+    "prisma:status": "npm run prisma:status --workspace @eventrent/api",
+    "prisma:studio": "npm run prisma:studio --workspace @eventrent/api"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1",
+    "concurrently": "9.2.5",
+    "eslint": "10.15.0",
+    "jest": "30.5.2",
+    "lighthouse": "13.6.0",
+    "prettier": "3.10.1",
+    "prisma": "7.10.1",
+    "test-exclude": "8.0.0",
+    "ts-jest": "29.4.15",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "effect": "3.22.5",
+    "test-exclude": "8.0.0"
+  }
+}

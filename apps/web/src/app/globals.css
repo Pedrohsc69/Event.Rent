@@ -1,0 +1,59 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --ring: oklch(0.708 0 0);
+  --radius: 0.625rem;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --radius-md: calc(var(--radius) - 2px);
+}
+
+@theme {
+  --color-landing-blue: #2563eb;
+  --color-landing-link: #1d4ed8;
+  --color-landing-ink: #0f172a;
+  --color-landing-copy: #434655;
+  --color-landing-muted: #64748b;
+  --color-landing-border: #e2e8f0;
+  --color-landing-tint: #eff6ff;
+  --color-landing-surface: #f8fafc;
+}
+
+@utility landing-container {
+  @apply mx-auto w-full max-w-[1280px] px-4 sm:px-6 lg:px-8;
+}
+
+@utility landing-title {
+  font-optical-sizing: none;
+  letter-spacing: -0.025em;
+}
+
+.landing a:focus-visible {
+  outline: 2px solid var(--color-landing-blue);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:has(.landing) {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
