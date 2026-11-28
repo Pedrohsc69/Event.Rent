@@ -137,7 +137,7 @@ export function AppShell({
             className="block min-w-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-landing-blue"
           >
             <Image
-              src="/landing/eventrent-horizontal.png"
+              src="/landing/eventrent-horizontal.webp"
               alt=""
               width={3542}
               height={787}

@@ -33,7 +33,7 @@ export function AuthShell({
           className="shrink-0 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-landing-blue"
         >
           <Image
-            src="/landing/eventrent-horizontal.png"
+            src="/landing/eventrent-horizontal.webp"
             alt="EventRent — início"
             width={3542}
             height={787}
@@ -64,7 +64,7 @@ export function EventRentSymbol({ className }: { className: string }) {
     >
       {/* Show only the monogram from the existing vertical brand asset. */}
       <Image
-        src="/landing/eventrent-vertical.png"
+        src="/landing/eventrent-vertical.webp"
         alt=""
         width={1716}
         height={1400}
