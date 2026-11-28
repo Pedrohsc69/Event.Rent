@@ -1,154 +1,189 @@
-import { Button } from '@/components/ui/button';
-import type { DashboardData } from '@/services/dashboard';
+import { Boxes, ChartPie } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import type { DashboardData, Quantity } from '@/services/dashboard';
+import {
+  dashboardNumber,
+  dashboardPanel,
+  DashboardValue,
+} from './dashboard-value';
 
-const integerFormat = new Intl.NumberFormat('pt-BR');
-const centsPerReal = BigInt(100);
+const stockDetails = [
+  ['external', 'Em posse externa', 'bg-blue-600'],
+  ['damaged', 'Bloqueadas por avaria', 'bg-amber-600'],
+  ['lost', 'Bloqueadas por perda', 'bg-red-700'],
+  ['maintenance', 'Unidades em manutenção', 'bg-amber-600'],
+  ['unrecoverable', 'Irrecuperáveis bloqueadas', 'bg-red-700'],
+] as const;
 
-function reais(cents: string | null) {
-  if (cents === null) return 'Sem valor registrado';
-  const value = BigInt(cents);
-  return `R$ ${integerFormat.format(value / centsPerReal)},${String(value % centsPerReal).padStart(2, '0')}`;
+const stockHeadlines = [
+  ['registered', 'Unidades registradas', 'bg-slate-100 text-landing-ink'],
+  ['available', 'Disponíveis agora', 'bg-emerald-50 text-emerald-950'],
+] as const;
+
+const reservationStatuses = [
+  ['CONFIRMADA', 'Confirmadas', 'blue-700', 'bg-blue-700'],
+  ['EM_ANDAMENTO', 'Em andamento', 'amber-600', 'bg-amber-600'],
+  ['FINALIZADA', 'Finalizadas', 'emerald-700', 'bg-emerald-700'],
+  ['CANCELADA', 'Canceladas', 'slate-400', 'bg-slate-400'],
+] as const;
+
+function quantity(value?: Quantity) {
+  return value === undefined
+    ? undefined
+    : dashboardNumber.format(BigInt(value));
 }
 
-export function DashboardPeriodFilter({ month }: { month?: string }) {
+export function DashboardInventoryStatus({
+  stock,
+  loading,
+}: {
+  stock?: DashboardData['stock'];
+  loading: boolean;
+}) {
   return (
-    <form
-      action="/dashboard"
-      method="get"
-      className="flex flex-wrap items-end gap-2"
+    <section
+      aria-labelledby="dashboard-stock"
+      className={`${dashboardPanel} p-4 sm:p-5`}
     >
-      <div className="space-y-1">
-        <label htmlFor="dashboard-month" className="block text-xs font-medium">
-          Mês dos valores e das reservas criadas
-        </label>
-        <input
-          id="dashboard-month"
-          name="mes"
-          type="month"
-          required
-          min="1000-01"
-          max="9999-12"
-          defaultValue={month}
-          className="h-9 rounded-md border border-landing-border bg-white px-2 text-sm focus-visible:outline-2 focus-visible:outline-landing-blue"
-        />
-      </div>
-      <Button type="submit" className="bg-landing-blue hover:bg-landing-link">
-        Aplicar mês
-      </Button>
-    </form>
+      <h2
+        id="dashboard-stock"
+        className="flex items-center gap-2 text-lg font-semibold text-landing-ink"
+      >
+        <Boxes aria-hidden="true" size={20} className="text-landing-blue" />
+        Situação do estoque
+      </h2>
+      <dl className="mt-4 grid grid-cols-2 gap-2.5 sm:gap-3">
+        {stockHeadlines.map(([key, label, color]) => {
+          const value = quantity(stock?.[key]);
+          return (
+            <div key={key} className={`min-w-0 rounded-lg p-3 sm:p-4 ${color}`}>
+              <dt className="text-sm font-medium">{label}</dt>
+              <dd
+                className={cn(
+                  'mt-1 leading-tight font-semibold wrap-anywhere tabular-nums',
+                  (value?.length ?? 0) > 10
+                    ? 'text-base @min-[1000px]/dashboard:text-2xl'
+                    : 'text-[clamp(1.25rem,4vw,1.875rem)]',
+                )}
+              >
+                <DashboardValue value={value} loading={loading} />
+              </dd>
+            </div>
+          );
+        })}
+      </dl>
+      {stock && BigInt(stock.registered) === BigInt(0) && (
+        <p className="mt-3 text-sm text-landing-muted">
+          Nenhuma unidade registrada.
+        </p>
+      )}
+      <dl className="mt-3 divide-y divide-slate-100">
+        {stockDetails.map(([key, label, color]) => (
+          <div
+            key={key}
+            className="flex min-w-0 items-start justify-between gap-3 py-2 text-sm last:pb-0"
+          >
+            <dt className="flex min-w-0 items-baseline gap-2">
+              <span
+                aria-hidden="true"
+                className={`size-2 shrink-0 rounded-full self-center ${color}`}
+              />
+              {label}
+            </dt>
+            <dd className="min-w-0 text-right font-semibold wrap-anywhere tabular-nums">
+              <DashboardValue
+                value={quantity(stock?.[key])}
+                loading={loading}
+              />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </section>
   );
 }
 
-export function DashboardDetails({ data }: { data: DashboardData }) {
-  const { stock, reservationStatus, moneyCents, reservationsCreated } = data;
-  const peak = Math.max(1, ...reservationsCreated.map(({ count }) => count));
-  const operational = [
-    ['Unidades registradas', stock.registered],
-    ['Disponíveis agora', stock.available],
-    ['Em posse externa', stock.external],
-    ['Bloqueadas por avaria', stock.damaged],
-    ['Bloqueadas por perda', stock.lost],
-    ['Unidades em manutenção', stock.maintenance],
-    ['Irrecuperáveis bloqueadas', stock.unrecoverable],
-    ['Locações em andamento', reservationStatus.EM_ANDAMENTO],
-    ['Reservas finalizadas', reservationStatus.FINALIZADA],
-    ['Reservas canceladas', reservationStatus.CANCELADA],
-  ] as const;
-  const monetary = [
-    ['Valor contratado', moneyCents.contracted],
-    ['Cobranças adicionais ativas', moneyCents.activeCharges],
-    ['Cobranças adicionais canceladas', moneyCents.cancelledCharges],
-    ['Valor total das operações', moneyCents.operationsTotal],
-    [
-      'Estimativas registradas em ocorrências de avaria confirmadas no mês',
-      moneyCents.estimatedMaintenance,
-    ],
-    [
-      'Custos efetivos de manutenções concluídas no mês',
-      moneyCents.actualMaintenance,
-    ],
-  ] as const;
+export function DashboardReservationStatus({
+  status,
+  loading,
+}: {
+  status?: DashboardData['reservationStatus'];
+  loading: boolean;
+}) {
+  const total = status
+    ? Object.values(status).reduce((sum, count) => sum + count, 0)
+    : undefined;
+  let cumulative = 0;
+  const stops =
+    total && status
+      ? reservationStatuses.flatMap(([key, , color]) => {
+          const count = status[key];
+          if (count === 0) return [];
+          const from = (cumulative / total) * 100;
+          cumulative += count;
+          return `var(--color-${color}) ${from}% ${(cumulative / total) * 100}%`;
+        })
+      : [];
   return (
-    <>
-      <section aria-labelledby="stock-and-rentals" className="space-y-2">
-        <h2 id="stock-and-rentals" className="font-semibold">
-          Estoque e situação das reservas
-        </h2>
-        <dl className="grid gap-3 rounded-xl bg-white p-4 shadow-xs ring-1 ring-black/3 sm:grid-cols-2 lg:grid-cols-3">
-          {operational.map(([label, value]) => (
-            <div key={label} className="flex justify-between gap-2">
-              <dt className="text-sm">{label}</dt>
-              <dd className="font-semibold">
-                {integerFormat.format(BigInt(value))}
+    <section
+      aria-labelledby="dashboard-reservations"
+      className={`${dashboardPanel} flex flex-col p-4 sm:p-5`}
+    >
+      <h2
+        id="dashboard-reservations"
+        className="flex items-center gap-2 text-lg font-semibold text-landing-ink"
+      >
+        <ChartPie aria-hidden="true" size={20} className="text-landing-blue" />
+        Situação das reservas
+      </h2>
+      {total === 0 && (
+        <p className="mt-2 text-sm text-landing-muted">
+          Nenhuma reserva no momento.
+        </p>
+      )}
+      <div className="mt-4 grid flex-1 items-center gap-4 min-[440px]:grid-cols-[auto_minmax(0,1fr)] sm:gap-5">
+        <div className="relative mx-auto grid size-36 shrink-0 place-items-center rounded-full sm:size-40">
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full bg-slate-100"
+            style={
+              stops.length
+                ? { backgroundImage: `conic-gradient(${stops.join(', ')})` }
+                : undefined
+            }
+          />
+          <div className="absolute inset-3.5 flex flex-col items-center justify-center rounded-full bg-white p-1 text-center sm:inset-4">
+            <p className="max-w-full text-xl leading-tight font-semibold wrap-anywhere tabular-nums text-landing-ink sm:text-2xl">
+              <DashboardValue value={quantity(total)} loading={loading} />
+            </p>
+            <p className="text-xs font-medium text-landing-muted">
+              Total de reservas
+            </p>
+          </div>
+        </div>
+        <dl className="min-w-0 divide-y divide-slate-100">
+          {reservationStatuses.map(([key, label, , swatch]) => (
+            <div
+              key={key}
+              className="flex items-start justify-between gap-3 py-2.5 text-sm"
+            >
+              <dt className="flex min-w-0 items-baseline gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`size-2.5 shrink-0 self-center rounded-full ${swatch}`}
+                />
+                {label}
+              </dt>
+              <dd className="min-w-0 text-right font-semibold wrap-anywhere tabular-nums">
+                <DashboardValue
+                  value={quantity(status?.[key])}
+                  loading={loading}
+                />
               </dd>
             </div>
           ))}
         </dl>
-      </section>
-      <div className="grid min-w-0 gap-6 xl:grid-cols-2">
-        <section aria-labelledby="dashboard-money" className="space-y-2">
-          <h2 id="dashboard-money" className="font-semibold">
-            Valores do mês
-          </h2>
-          <div className="space-y-3 rounded-xl bg-white p-4 shadow-xs ring-1 ring-black/3">
-            <p className="text-xs text-landing-muted">
-              Contratos e cobranças das reservas criadas no mês selecionado,
-              excluídas as reservas canceladas.
-            </p>
-            <dl className="space-y-2">
-              {monetary.map(([label, value]) => (
-                <div
-                  key={label}
-                  className="flex flex-wrap justify-between gap-x-4 gap-y-0.5 text-sm"
-                >
-                  <dt>{label}</dt>
-                  <dd className="max-w-full font-semibold break-words">
-                    {reais(value)}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-        </section>
-        <section
-          aria-labelledby="reservation-activity"
-          className="min-w-0 space-y-2"
-        >
-          <h2 id="reservation-activity" className="font-semibold">
-            Reservas criadas no mês
-          </h2>
-          <div className="rounded-xl bg-white p-4 shadow-xs ring-1 ring-black/3">
-            {reservationsCreated.length === 0 ? (
-              <p className="text-sm text-landing-muted">
-                Nenhuma reserva criada no mês selecionado.
-              </p>
-            ) : (
-              <ul className="space-y-2">
-                {reservationsCreated.map(({ date, count }) => (
-                  <li
-                    key={date}
-                    className="grid grid-cols-[3rem_minmax(0,1fr)_auto] items-center gap-2 text-sm"
-                  >
-                    <time dateTime={date}>
-                      {date.slice(8)}/{date.slice(5, 7)}
-                    </time>
-                    <div
-                      aria-hidden="true"
-                      className="h-2 rounded-full bg-slate-100"
-                    >
-                      <div
-                        className="h-full rounded-full bg-landing-blue"
-                        style={{ width: `${(count / peak) * 100}%` }}
-                      />
-                    </div>
-                    <span>{integerFormat.format(count)}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
       </div>
-    </>
+    </section>
   );
 }

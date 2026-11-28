@@ -4,6 +4,7 @@ import {
   ClipboardPlus,
   FileText,
   NotebookTabs,
+  RefreshCw,
   UserRoundPlus,
   UsersRound,
 } from 'lucide-react';
@@ -17,7 +18,16 @@ import type {
 import type { WorkspaceSession } from '@/services/workspace-session';
 import { PendingAlerts } from './pending-alerts';
 import { UpcomingRentalsTable } from './upcoming-rentals';
-import { DashboardDetails, DashboardPeriodFilter } from './dashboard-details';
+import {
+  DashboardInventoryStatus,
+  DashboardReservationStatus,
+} from './dashboard-details';
+import { DashboardMonthly } from './dashboard-monthly';
+import {
+  dashboardNumber,
+  dashboardPanel,
+  DashboardValue,
+} from './dashboard-value';
 
 const metrics = [
   {
@@ -83,15 +93,10 @@ const quickActions: QuickAction[] = [
   },
 ];
 
-const countFormat = new Intl.NumberFormat('pt-BR');
 const timeZone = 'America/Sao_Paulo';
 const dateLabel = new Intl.DateTimeFormat('pt-BR', {
   day: 'numeric',
   month: 'short',
-  timeZone,
-});
-const machineDate = new Intl.DateTimeFormat('sv-SE', {
-  dateStyle: 'short',
   timeZone,
 });
 
@@ -105,32 +110,25 @@ function StatCard({
   loading: boolean;
 }) {
   return (
-    <li className="flex min-h-32 flex-col justify-between rounded-xl bg-white p-4 shadow-xs ring-1 ring-black/3">
+    <li
+      className={`${dashboardPanel} flex min-h-28 flex-col justify-between gap-3 p-3.5 sm:p-4`}
+    >
       <div className="flex items-start justify-between gap-2">
-        <h3 className="text-xs/4 font-medium">{label}</h3>
+        <h3 className="min-w-0 text-sm/5 font-medium wrap-anywhere">{label}</h3>
         <span
-          className={`grid size-9 shrink-0 place-items-center rounded-lg bg-slate-100 ${color}`}
+          className={`grid size-8 shrink-0 place-items-center rounded-lg bg-slate-100 sm:size-9 ${color}`}
         >
           <Icon aria-hidden="true" size={18} />
         </span>
       </div>
-      {loading ? (
-        <span
-          aria-hidden="true"
-          className="h-8 w-14 rounded-md bg-slate-200 motion-safe:animate-pulse"
+      <p className="text-[clamp(1.75rem,4vw,2.125rem)] leading-none font-semibold tracking-tight wrap-anywhere tabular-nums text-landing-ink">
+        <DashboardValue
+          value={
+            value === undefined ? undefined : dashboardNumber.format(value)
+          }
+          loading={loading}
         />
-      ) : (
-        <p className="text-4xl/10 font-bold tracking-tight">
-          {value === undefined ? (
-            <>
-              <span aria-hidden="true">—</span>
-              <span className="sr-only">Indisponível</span>
-            </>
-          ) : (
-            countFormat.format(value)
-          )}
-        </p>
-      )}
+      </p>
     </li>
   );
 }
@@ -145,19 +143,20 @@ function QuickActionCard({
   const content = (
     <>
       <span
-        className={`grid size-12 shrink-0 place-items-center rounded-xl ${color}`}
+        className={`grid size-10 shrink-0 place-items-center rounded-lg ${color}`}
       >
         <Icon aria-hidden="true" size={21} />
       </span>
       <span className="min-w-0">
         <span className="block text-sm/5 font-semibold">{label}</span>
-        <span className="block text-xs/4 font-normal">{description}</span>
+        <span className="block text-xs/4 font-normal text-landing-muted">
+          {description}
+        </span>
       </span>
     </>
   );
 
-  const className =
-    'h-auto min-h-20 w-full justify-start gap-4 rounded-xl bg-white p-4 text-left whitespace-normal text-landing-copy shadow-xs ring-1 ring-black/3 hover:bg-blue-50 focus-visible:ring-landing-blue focus-visible:ring-offset-2 disabled:opacity-100';
+  const className = `${dashboardPanel} h-auto min-h-16 w-full justify-start gap-3 p-3 text-left whitespace-normal text-landing-copy hover:border-blue-200 hover:bg-blue-50 focus-visible:ring-landing-blue focus-visible:ring-offset-2`;
   return (
     <li className="min-w-0">
       <Button asChild className={className}>
@@ -236,31 +235,66 @@ export function DashboardContent({
   return (
     <div
       aria-busy={loading || undefined}
-      className="mx-auto max-w-[1440px] space-y-6"
+      className="@container/dashboard mx-auto w-full max-w-[1720px] space-y-6 sm:space-y-7"
     >
       {loading && (
         <p role="status" className="sr-only">
           Carregando dashboard.
         </p>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <div>
-          <h1 className="landing-title text-[28px]/9 font-semibold text-landing-ink">
-            {user ? `Olá, ${user.name}` : 'Olá!'}
-          </h1>
-          <p className="text-sm/5">
+      <header className="flex flex-col items-start justify-between gap-3 @min-[720px]/dashboard:flex-row @min-[720px]/dashboard:items-end">
+        <div className="min-w-0">
+          {loading && !user ? (
+            <div
+              aria-hidden="true"
+              className="h-9 w-44 rounded bg-slate-200 motion-safe:animate-pulse"
+            />
+          ) : (
+            <h1 className="landing-title text-2xl/8 font-semibold wrap-anywhere text-landing-ink sm:text-[28px]/9">
+              {user ? `Olá, ${user.name}` : 'Olá!'}
+            </h1>
+          )}
+          <p className="mt-1 text-sm/5 text-slate-600">
             Acompanhe a operação de locação da sua empresa.
           </p>
         </div>
-        {date && (
-          <time
-            dateTime={machineDate.format(date)}
-            className="text-xs font-medium"
-          >
-            Posição de {dateLabel.format(date)}
-          </time>
+        {user && !loginRequired && (
+          <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2">
+            {date ? (
+              <time
+                dateTime={data?.referenceAt}
+                className="flex items-center gap-1.5 text-xs font-medium text-slate-600"
+              >
+                <CalendarDays aria-hidden="true" size={15} />
+                Posição de {dateLabel.format(date)}
+              </time>
+            ) : loading ? (
+              <DashboardValue loading />
+            ) : null}
+            <form action="/dashboard" method="get">
+              {month && <input type="hidden" name="mes" value={month} />}
+              <Button
+                className="h-10 rounded-lg border border-landing-border bg-white text-landing-ink hover:bg-blue-50"
+                type="submit"
+                disabled={loading}
+              >
+                <RefreshCw
+                  aria-hidden="true"
+                  size={16}
+                  className={
+                    loading ? 'motion-safe:animate-spin' : 'text-landing-blue'
+                  }
+                />
+                {loading
+                  ? 'Atualizando indicadores…'
+                  : data
+                    ? 'Atualizar indicadores'
+                    : 'Tentar novamente'}
+              </Button>
+            </form>
+          </div>
         )}
-      </div>
+      </header>
 
       {loginRequired && (
         <div className="rounded-xl border border-landing-border bg-white p-4 text-sm">
@@ -276,20 +310,6 @@ export function DashboardContent({
         </div>
       )}
 
-      {!loading && user && !loginRequired && (
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <DashboardPeriodFilter month={month} />
-          <form action="/dashboard" method="get">
-            {month && <input type="hidden" name="mes" value={month} />}
-            <Button
-              className="border border-landing-border bg-white text-landing-copy hover:bg-blue-50"
-              type="submit"
-            >
-              {data ? 'Atualizar indicadores' : 'Tentar novamente'}
-            </Button>
-          </form>
-        </div>
-      )}
       {result.status in message && (
         <p
           role="alert"
@@ -301,15 +321,15 @@ export function DashboardContent({
 
       <section
         aria-labelledby="operational-summary-title"
-        className="space-y-2"
+        className="space-y-3"
       >
         <h2
           id="operational-summary-title"
-          className="text-[11px]/4 font-semibold tracking-[0.035em] uppercase"
+          className="text-lg font-semibold text-landing-ink sm:text-xl"
         >
-          Resumo operacional
+          Visão geral da operação
         </h2>
-        <ul className="grid gap-4 min-[420px]:grid-cols-2 xl:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-3 @min-[880px]/dashboard:grid-cols-4 sm:gap-4">
           {metrics.map((metric) => (
             <StatCard
               key={metric.id}
@@ -321,31 +341,51 @@ export function DashboardContent({
         </ul>
       </section>
 
-      <section aria-labelledby="quick-actions-title" className="space-y-2">
+      <section aria-labelledby="quick-actions-title" className="space-y-3">
         <h2
           id="quick-actions-title"
-          className="text-[11px]/4 font-semibold tracking-[0.035em] uppercase"
+          className="text-lg font-semibold text-landing-ink sm:text-xl"
         >
           Ações rápidas
         </h2>
-        <ul className="grid gap-4 md:grid-cols-3">
+        <ul className="grid gap-2.5 @min-[620px]/dashboard:grid-cols-3 sm:gap-4">
           {quickActions.map((action) => (
             <QuickActionCard key={action.label} {...action} />
           ))}
         </ul>
       </section>
 
-      <div className="grid min-w-0 gap-6 xl:grid-cols-[minmax(0,2.08fr)_minmax(0,1fr)]">
-        <UpcomingRentalsTable
-          rentals={data?.upcomingRentals}
+      <section aria-labelledby="dashboard-tracking" className="space-y-3">
+        <h2
+          id="dashboard-tracking"
+          className="text-lg font-semibold text-landing-ink sm:text-xl"
+        >
+          Acompanhamento operacional
+        </h2>
+        <div className="grid min-w-0 gap-4 @min-[880px]/dashboard:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] sm:gap-5">
+          <UpcomingRentalsTable
+            rentals={data?.upcomingRentals}
+            loading={loading}
+            message={
+              !data && !loading ? 'Dados de locação indisponíveis.' : undefined
+            }
+          />
+          <PendingAlerts alerts={alerts} loading={loading} />
+        </div>
+      </section>
+      <div className="grid min-w-0 gap-4 @min-[780px]/dashboard:grid-cols-2 sm:gap-5">
+        <DashboardInventoryStatus stock={data?.stock} loading={loading} />
+        <DashboardReservationStatus
+          status={data?.reservationStatus}
           loading={loading}
-          message={
-            !data && !loading ? 'Dados de locação indisponíveis.' : undefined
-          }
         />
-        <PendingAlerts alerts={alerts} loading={loading} />
       </div>
-      {data && <DashboardDetails data={data} />}
+      <DashboardMonthly
+        data={data}
+        month={month}
+        loading={loading}
+        canFilter={!!user && !loginRequired}
+      />
     </div>
   );
 }

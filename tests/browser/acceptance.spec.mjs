@@ -195,7 +195,10 @@ test('Funcionário opera catálogo, estoque e baixas definitivas pelos controles
   ).toHaveCount(0);
   await page.goto('/dashboard');
   await expect(
-    page.getByText('Unidades registradas').locator('..'),
+    page
+      .getByRole('region', { name: 'Situação do estoque' })
+      .getByText('Unidades registradas', { exact: true })
+      .locator('xpath=following-sibling::dd'),
   ).toContainText('26');
   await expect(page.getByRole('link', { name: 'Funcionários' })).toHaveCount(0);
   const after = await api('dashboard', { token: admin.token });
@@ -223,14 +226,14 @@ test('identidade, Dashboard, módulos e isolamento', async ({
   await expect(page).toHaveURL(/\/login/);
   await loginInBrowser(page, address);
   await expect(
-    page.getByRole('heading', { name: 'Resumo operacional' }),
+    page.getByRole('heading', { name: 'Visão geral da operação' }),
   ).toBeVisible();
   await expect(page.getByText('Nenhuma pendência no momento.')).toBeVisible();
   const { accessToken: admin } = await login(address);
   const fixtures = await seedCompany({ token: admin }, 2, 2);
   await page.getByRole('button', { name: 'Atualizar indicadores' }).click();
   await expect(
-    page.getByRole('heading', { name: 'Valores do mês' }),
+    page.getByRole('heading', { name: 'Indicadores mensais' }),
   ).toBeVisible();
   await expect(page.getByText('Cliente sintético QA').first()).toBeVisible();
   await expect(

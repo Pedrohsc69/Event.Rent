@@ -167,5 +167,10 @@ export async function seedCompany(
       description: 'Manutenção sintética',
     });
   }
-  return { equipmentId, clientId: client.id, reservationId };
+  return {
+    equipmentId,
+    clientId: client.id,
+    reservationId,
+    reservationIds: reservations.map(({ id }) => id),
+  };
 }
