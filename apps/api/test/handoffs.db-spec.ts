@@ -475,11 +475,12 @@ suite('Entregas e devoluções no PostgreSQL real', () => {
     await move(f, 'AJUSTE', -1).expect(409);
     await move(f, 'ENTRADA', 1).expect(201);
     await move(f, 'AJUSTE', 1).expect(201);
-    await move(f, 'ENTRADA', 1, employee).expect(403);
+    await move(f, 'BAIXA', 1, employee).expect(409);
+    await move(f, 'ENTRADA', 1, employee).expect(201);
     expect((await stock(f).expect(200)).body).toMatchObject({
-      quantityTotal: 22,
-      immediateAvailable: 19,
-      filteredTotal: 3,
+      quantityTotal: 23,
+      immediateAvailable: 20,
+      filteredTotal: 4,
       damagedQuantity: 2,
       lostQuantity: 1,
     });
@@ -698,6 +699,19 @@ suite('Entregas e devoluções no PostgreSQL real', () => {
     expect(deliveries.map((row) => row.status)).toEqual([201, 409]);
     expect((await stock(f)).body.immediateAvailable).toBe(3);
     expect(await db.entrega.count({ where: { reservaId: later.id } })).toBe(0);
+
+    const movementFixture = await fixture();
+    const committed = await reservation(movementFixture, 10, 50, 8);
+    const movementAndDelivery = await concurrent(
+      lockEquipment(movementFixture.equipment),
+      () => move(movementFixture, 'BAIXA', 3, employee),
+      () => issue(committed, 0),
+    );
+    expect(movementAndDelivery.map(({ status }) => status)).toEqual([409, 201]);
+    expect((await stock(movementFixture)).body).toMatchObject({
+      quantityTotal: 10,
+      externalQuantity: 8,
+    });
 
     for (const conversionFirst of [false, true]) {
       const g = await fixture();

@@ -42,8 +42,8 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
     });
   const categoryStatus = (id: string, status: string, token = admin.token) =>
     patch(`categories/${id}/status`, token).send({ status });
-  const equipmentStatus = (id: string, status: string) =>
-    patch(`equipment/${id}/status`).send({ status });
+  const equipmentStatus = (id: string, status: string, token = admin.token) =>
+    patch(`equipment/${id}/status`, token).send({ status });
   const history = (id: string, token = admin.token) =>
     get(`equipment/${id}/stock-movements`, token);
   const payload = (
@@ -154,7 +154,7 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
     const first = await get('categories', employee.token)
       .query({ search: 'filtro categoria', pageSize: 4 })
       .expect(200);
-    expect(first.body).toMatchObject({ filteredTotal: 5, canCreate: false });
+    expect(first.body).toMatchObject({ filteredTotal: 5, canCreate: true });
     expect(first.body.records).toHaveLength(4);
     const last = await get('categories')
       .query({ search: 'filtro categoria', page: 2, pageSize: 4 })
@@ -202,7 +202,7 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
       quantityTotal: 10,
       dailyRateCents: 12999,
       registrationStatus: 'active',
-      actions: { edit: false, stock: true },
+      actions: { edit: true, stock: true },
     });
     expect(detail.body.equipment).not.toHaveProperty('empresaId');
     await patch(`equipment/${id}`)
@@ -327,7 +327,7 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
     const low = await equipment(a, 10);
     const high = await equipment(a, 10);
     const lowResult = await Promise.all([
-      movement(low, 'BAIXA', 7),
+      movement(low, 'BAIXA', 7, employee.token),
       movement(low, 'BAIXA', 7),
     ]);
     expect(lowResult.map((row) => row.status).sort()).toEqual([201, 409]);
@@ -336,7 +336,7 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
       (await physical(low)).movimentacoes.filter((row) => row.tipo === 'BAIXA'),
     ).toHaveLength(1);
     const highResult = await Promise.all([
-      movement(high, 'ENTRADA', 5),
+      movement(high, 'ENTRADA', 5, employee.token),
       movement(high, 'ENTRADA', 5),
     ]);
     expect(highResult.map((row) => row.status)).toEqual([201, 201]);
@@ -358,7 +358,7 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
     const pairs = [
       [
         categoryStatus(fresh, 'INATIVA'),
-        post('equipment').send(payload(fresh)),
+        post('equipment', employee.token).send(payload(fresh)),
       ],
       [
         categoryStatus(destination, 'INATIVA'),
@@ -366,7 +366,7 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
       ],
       [
         categoryStatus(row.categoriaId, 'INATIVA'),
-        equipmentStatus(toReactivate, 'ATIVO'),
+        equipmentStatus(toReactivate, 'ATIVO', employee.token),
       ],
     ];
     for (const pair of pairs) {
@@ -391,6 +391,91 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
     ).toBe(0);
   });
 
+  it('permite ao Funcionário gerenciar catálogo próprio e movimentar estoque dentro dos limites', async () => {
+    const staff = employee.token;
+    const a = await category('Categoria do Funcionário', staff);
+    const b = await category('Categoria de fora', external.token);
+    await post('categories', staff).send({ name: '   ' }).expect(400);
+    await patch(`categories/${a}`, staff)
+      .send({ name: 'Categoria editada pelo Funcionário' })
+      .expect(204);
+    await categoryStatus(a, 'INATIVA', staff).expect(204);
+    await post('equipment', staff).send(payload(a, 4)).expect(409);
+    await categoryStatus(a, 'ATIVA', staff).expect(204);
+    await patch(`categories/${b}`, staff)
+      .send({ name: 'Outra empresa' })
+      .expect(404);
+    await categoryStatus(b, 'INATIVA', staff).expect(404);
+    await post('equipment', staff).send(payload(b, 4)).expect(404);
+    const {
+      body: { id },
+    } = await post('equipment', staff)
+      .send(payload(a, 5, 'Equipamento do Funcionário'))
+      .expect(201);
+    await patch(`equipment/${id}`, staff)
+      .send({ name: 'Equipamento editado' })
+      .expect(204);
+    await patch(`equipment/${id}`, staff)
+      .send({ initialQuantity: 99 })
+      .expect(400);
+    await categoryStatus(a, 'INATIVA', staff).expect(409);
+    await equipmentStatus(id, 'INATIVO', staff).expect(204);
+    expect(
+      await prisma.equipamento.findUniqueOrThrow({ where: { id } }),
+    ).toMatchObject({ status: 'INATIVO' });
+    await equipmentStatus(id, 'ATIVO', staff).expect(204);
+    const foreignEquipment = (
+      await post('equipment', external.token).send(payload(b)).expect(201)
+    ).body.id as string;
+    await patch(`equipment/${foreignEquipment}`, staff)
+      .send({ name: 'Outra empresa' })
+      .expect(404);
+    await equipmentStatus(foreignEquipment, 'INATIVO', staff).expect(404);
+    await history(foreignEquipment, staff).expect(404);
+    await movement(foreignEquipment, 'BAIXA', 1, staff).expect(404);
+    await movement(id, 'ENTRADA', 0, staff).expect(400);
+    await post(`equipment/${id}/stock-movements`, staff)
+      .send({ type: 'BAIXA', quantity: 1, reason: ' ' })
+      .expect(400);
+    await post(`equipment/${id}/stock-movements`, staff)
+      .send({
+        type: 'BAIXA',
+        quantity: 1,
+        reason: 'Tentativa inválida',
+        registradoPorId: admin.actor.userId,
+      })
+      .expect(400);
+    const started = await prisma.$queryRaw<
+      { now: Date }[]
+    >`SELECT clock_timestamp() AS now`;
+    await movement(id, 'ENTRADA', 4, staff).expect(201);
+    await movement(id, 'BAIXA', 1, staff).expect(201);
+    await movement(id, 'AJUSTE', 2, staff).expect(201);
+    await movement(id, 'AJUSTE', -3, staff).expect(201);
+    await movement(id, 'AJUSTE', -8, staff).expect(409);
+    expect(await physical(id)).toMatchObject({ quantidadeTotal: 7 });
+    const records = await prisma.movimentacaoEstoque.findMany({
+      where: { equipamentoId: id },
+    });
+    expect(records).toHaveLength(5);
+    expect(
+      records.every(
+        ({ registradoPorId }) => registradoPorId === employee.actor.userId,
+      ),
+    ).toBe(true);
+    expect(
+      records.filter(
+        ({ criadoEm }) =>
+          criadoEm.getTime() >= Math.floor(started[0].now.getTime()),
+      ).length,
+    ).toBeGreaterThanOrEqual(4);
+    await http()
+      .post('/api/categories')
+      .send({ name: 'Sem sessão' })
+      .expect(401);
+    await post('equipment', pending.token).send(payload(a)).expect(403);
+  });
+
   it('impõe permissões e isolamento no HTTP e protege relacionamentos e limites com constraints do PostgreSQL', async () => {
     const a = await category();
     const b = await category('Outra empresa', external.token);
@@ -403,13 +488,8 @@ suite('Categorias, equipamentos e estoque no PostgreSQL', () => {
     await history(id, external.token).expect(404);
     await movement(id, 'ENTRADA', 1, external.token).expect(404);
     await post('equipment').send(payload(b)).expect(404);
-    await post('categories', employee.token)
-      .send({ name: 'Vedado' })
-      .expect(403);
-    await post('equipment', employee.token).send(payload(a, 5)).expect(403);
-    await movement(id, 'ENTRADA', 1, employee.token).expect(403);
     const own = await history(id, employee.token).expect(200);
-    expect(own.body.canMove).toBe(false);
+    expect(own.body.canMove).toBe(true);
     await get('equipment', pending.token).expect(403);
     await get('equipment', 'sessao-invalida').expect(401);
     await post(`equipment/${id}/stock-movements`)

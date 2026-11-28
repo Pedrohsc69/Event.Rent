@@ -13,6 +13,7 @@ import type {
 } from './operations.dto';
 import { treatmentBalance } from './regularizations.service';
 import {
+  canPerformWriteOff,
   cents,
   conflict,
   confirmed,
@@ -249,7 +250,7 @@ export class IncidentsService {
             recover:
               !!row.confirmadoEm && row.tipo === 'PERDA' && balance.pending > 0,
             writeOff:
-              actor.role === 'ADMINISTRADOR' &&
+              canPerformWriteOff(actor) &&
               !!row.confirmadoEm &&
               row.tipo === 'PERDA' &&
               balance.pending > 0,

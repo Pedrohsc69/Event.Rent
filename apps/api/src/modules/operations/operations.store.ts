@@ -35,6 +35,12 @@ export function found<T>(value: T | null | undefined): T {
 export function requireAdministrator(actor: AuthContext) {
   if (actor.role !== Role.Administrator) throw new ForbiddenException();
 }
+export function canPerformWriteOff(actor: AuthContext) {
+  return actor.role === Role.Administrator || actor.role === Role.Employee;
+}
+export function requireWriteOffAccess(actor: AuthContext) {
+  if (!canPerformWriteOff(actor)) throw new ForbiddenException();
+}
 export async function lockReservation(tx: Tx, empresaId: string, id: string) {
   const [row] = await tx.$queryRaw<{ id: string }[]>`
     SELECT id FROM reservas WHERE empresa_id=${empresaId}::uuid AND id=${id}::uuid FOR UPDATE

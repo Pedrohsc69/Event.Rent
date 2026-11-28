@@ -669,7 +669,11 @@ suite('Kits e Eventos no PostgreSQL real', () => {
         .expect(400);
     }
     await status(`equipment/${ownEquipment}`, 'INATIVO', employee.token).expect(
-      403,
+      409,
+      {
+        statusCode: 409,
+        message: 'equipment-in-active-kit',
+      },
     );
     await get('kits', 'sessao-invalida').expect(401);
     await get('events', pending.token).expect(403);

@@ -21,7 +21,7 @@ import {
   inventoryWriteFailure,
   literalSearch,
   lockCategory,
-  requireInventoryAdministrator,
+  requireInventoryAccess,
 } from './inventory-policy';
 
 const select = {
@@ -134,7 +134,7 @@ export class CategoriesService {
   }
 
   create(actor: AuthContext, input: CreateCategory) {
-    requireInventoryAdministrator(actor);
+    requireInventoryAccess(actor);
     return this.prisma.categoria.create({
       data: {
         empresaId: actor.companyId,
@@ -146,7 +146,7 @@ export class CategoriesService {
   }
 
   update(actor: AuthContext, id: string, input: UpdateCategory) {
-    requireInventoryAdministrator(actor);
+    requireInventoryAccess(actor);
     if (input.name === undefined && input.description === undefined)
       throw new BadRequestException();
     return this.prisma.categoria
@@ -162,7 +162,7 @@ export class CategoriesService {
   }
 
   changeStatus(actor: AuthContext, id: string, status: StatusCategoria) {
-    requireInventoryAdministrator(actor);
+    requireInventoryAccess(actor);
     return this.prisma
       .$transaction(
         async (tx) => {

@@ -87,7 +87,7 @@ suite('Dashboard e fluxo integrado de locação no PostgreSQL', () => {
     const other = await register();
     const adminToken = admin.token;
     const staffEmail = email();
-    await api('post', 'employees', adminToken)
+    const { body: employee } = await api('post', 'employees', adminToken)
       .send({
         email: staffEmail,
         name: 'Funcionário de teste',
@@ -101,6 +101,19 @@ suite('Dashboard e fluxo integrado de locação no PostgreSQL', () => {
       .send({ currentPassword: password, newPassword })
       .expect(204);
     const staff = await login(staffEmail, newPassword);
+    await api('post', 'employees', staff)
+      .send({
+        name: 'Cadastro vedado',
+        email: email(),
+        temporaryPassword: password,
+      })
+      .expect(403);
+    await api('patch', 'employees/' + employee.id, staff)
+      .send({ role: 'ADMINISTRADOR' })
+      .expect(400);
+    await api('patch', 'employees/' + employee.id + '/status', staff)
+      .send({ status: 'ATIVO' })
+      .expect(403);
     const getDashboard = () => read(adminToken);
     const post = (
       path: string,
@@ -139,8 +152,6 @@ suite('Dashboard e fluxo integrado de locação no PostgreSQL', () => {
       'dashboard?empresaId=' + other.companyId,
       adminToken,
     ).expect(400);
-    await post('categories', { name: 'Categoria restrita' }, 403, staff);
-
     const { body: client } = await post(
       'clients',
       {
@@ -151,19 +162,46 @@ suite('Dashboard e fluxo integrado de locação no PostgreSQL', () => {
       201,
       staff,
     );
-    const { body: category } = await post('categories', { name: 'Som' });
-    const { body: equipment } = await post('equipment', {
-      name: 'Caixa de som',
-      characteristics: 'Modelo sintético',
-      categoryId: category.id,
-      dailyRateCents: 1234,
-      initialQuantity: 7,
+    const { body: category } = await post(
+      'categories',
+      { name: 'Som' },
+      201,
+      staff,
+    );
+    const { body: equipment } = await post(
+      'equipment',
+      {
+        name: 'Caixa de som',
+        characteristics: 'Modelo sintético',
+        categoryId: category.id,
+        dailyRateCents: 1234,
+        initialQuantity: 7,
+      },
+      201,
+      staff,
+    );
+    const move = (type: string, quantity: number) =>
+      post(
+        'equipment/' + equipment.id + '/stock-movements',
+        {
+          type,
+          quantity,
+          reason: 'Movimentação de homologação',
+        },
+        201,
+        staff,
+      );
+    await move('ENTRADA', 2);
+    await move('BAIXA', 1);
+    await move('AJUSTE', 1);
+    await move('AJUSTE', -1);
+    const stockHistory = await db.movimentacaoEstoque.findMany({
+      where: { equipamentoId: equipment.id },
     });
-    await post('equipment/' + equipment.id + '/stock-movements', {
-      type: 'ENTRADA',
-      quantity: 1,
-      reason: 'Entrada de homologação',
-    });
+    expect(stockHistory).toHaveLength(5);
+    expect(
+      stockHistory.every((item) => item.registradoPorId === employee.id),
+    ).toBe(true);
     const { body: kit } = await post('kits', {
       name: 'Par de caixas',
       dailyRateCents: 4133,
@@ -295,6 +333,12 @@ suite('Dashboard e fluxo integrado de locação no PostgreSQL', () => {
     await post(
       'additional-charges/' + cancelledCharge.id + '/cancel',
       { reason: 'Cancelamento de teste' },
+      403,
+      staff,
+    );
+    await post(
+      'additional-charges/' + cancelledCharge.id + '/cancel',
+      { reason: 'Cancelamento de teste' },
       204,
     );
     const beforeTransfer = await getDashboard();
@@ -340,15 +384,55 @@ suite('Dashboard e fluxo integrado de locação no PostgreSQL', () => {
       stock: { available: 6, unrecoverable: 1, maintenance: 0 },
       moneyCents: { actualMaintenance: '0' },
     });
-    await post('maintenance/' + maintenance.id + '/write-off', {
-      quantity: 1,
-      reason: 'Baixa de homologação',
+    const paths = ['maintenance/' + maintenance.id, 'incidents/' + lost.id];
+    for (const path of paths) {
+      await post(path + '/write-off', { quantity: 1, reason: ' ' }, 400, staff);
+      await post(
+        path + '/write-off',
+        { quantity: 2, reason: 'Acima do limite' },
+        409,
+        staff,
+      );
+      await post(
+        path + '/write-off',
+        { quantity: 1, reason: 'Outra empresa' },
+        404,
+        other.token,
+      );
+      const { body: result } = await post(
+        path + '/write-off',
+        { quantity: 1, reason: 'Baixa de homologação' },
+        201,
+        staff,
+      );
+      const regularization = await db.regularizacaoOcorrencia.findUniqueOrThrow(
+        {
+          where: { id: result.id },
+          include: { movimentacaoEstoque: true },
+        },
+      );
+      expect(regularization).toMatchObject({
+        empresaId: admin.companyId,
+        registradoPorId: employee.id,
+        quantidade: 1,
+        movimentacaoEstoque: {
+          registradoPorId: employee.id,
+          criadoEm: regularization.dataRegularizacao,
+        },
+      });
+      await api('get', path, adminToken).expect(200);
+      await post(
+        path + '/write-off',
+        { quantity: 1, reason: 'Baixa duplicada' },
+        409,
+        staff,
+      );
+    }
+    expect(await getDashboard()).toMatchObject({
+      stock: { registered: 6, available: 6, unrecoverable: 0, lost: 0 },
+      pending: { reservationsAtRisk: 1 },
     });
-    await post('incidents/' + lost.id + '/recover', {
-      quantity: 1,
-      reason: 'Recuperação de homologação',
-      damaged: false,
-    });
+    await move('ENTRADA', 1);
     const final = await getDashboard();
     expect(final).toMatchObject({
       stock: { registered: 7, available: 7, unrecoverable: 0, lost: 0 },

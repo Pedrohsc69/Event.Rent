@@ -453,7 +453,7 @@ suite('Reservas no PostgreSQL real', () => {
       },
     });
     await movement(f.first.id, 'AJUSTE', -1).expect(409);
-    await movement(f.first.id, 'BAIXA', 1, employee).expect(403);
+    await movement(f.first.id, 'BAIXA', 1, employee).expect(409, rejected.body);
     await equipmentStatus(f.first.id).expect(409, {
       statusCode: 409,
       message: 'equipment-in-active-kit',

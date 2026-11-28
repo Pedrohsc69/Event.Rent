@@ -18,6 +18,7 @@ import type {
   OperationsQuery,
 } from './operations.dto';
 import {
+  canPerformWriteOff,
   cents,
   conflict,
   confirmed,
@@ -174,7 +175,7 @@ export class MaintenanceService {
             edit: row.status === 'EM_ANDAMENTO',
             complete: row.status === 'EM_ANDAMENTO',
             writeOff:
-              actor.role === 'ADMINISTRADOR' &&
+              canPerformWriteOff(actor) &&
               row.status === 'CONCLUIDA' &&
               pending > 0,
           },

@@ -487,8 +487,11 @@ gate('Tratamento operacional no PostgreSQL', () => {
       unrecoverableQuantity: 1,
       immediateAvailable: 6,
     });
-    await writeOff('maintenance', a, 1, staff).expect(403);
-    const result = await writeOff('maintenance', a, 1).expect(201);
+    expect(
+      (await api('get', 'maintenance/' + a, staff).expect(200)).body.details
+        .permissions.writeOff,
+    ).toBe(true);
+    const result = await writeOff('maintenance', a, 1, staff).expect(201);
     expect(await stock(f)).toMatchObject({
       quantityTotal: 9,
       maintenanceQuantity: 3,
@@ -502,6 +505,7 @@ gate('Tratamento operacional no PostgreSQL', () => {
       ocorrenciaId: damage.id,
       quantidade: 1,
       tipo: 'BAIXA',
+      registradoPorId: staff.userId,
     });
     await complete(b, 3, 0).expect(200);
     expect(
@@ -805,9 +809,128 @@ gate('Tratamento operacional no PostgreSQL', () => {
       reason: 'Baixa manual',
     });
   const deactivation = (f: Fixture) =>
-    api('patch', 'equipment/' + f.equipment + '/status').send({
+    api('patch', 'equipment/' + f.equipment + '/status', staff).send({
       status: 'INATIVO',
     });
+
+  it('observa bloqueio concorrente de entradas e baixas manuais dos dois perfis', async () => {
+    const f = await fixture();
+    const move = (actor: Actor, type: string, quantity: number) =>
+      api('post', 'equipment/' + f.equipment + '/stock-movements', actor).send({
+        type,
+        quantity,
+        reason: 'Disputa de estoque',
+      });
+    const entries = await blockedRace(
+      equipmentLock(f),
+      () => move(admin, 'ENTRADA', 1),
+      () => move(staff, 'ENTRADA', 2),
+    );
+    expect(entries.map(({ status }) => status)).toEqual([201, 201]);
+    const reductions = await blockedRace(
+      equipmentLock(f),
+      () => move(staff, 'BAIXA', 8),
+      () => move(admin, 'BAIXA', 8),
+    );
+    expect(reductions.map(({ status }) => status)).toEqual([201, 409]);
+    expect(await stock(f)).toMatchObject({
+      quantityTotal: 5,
+      filteredTotal: 4,
+    });
+    const ledger = await db.movimentacaoEstoque.findMany({
+      where: { equipamentoId: f.equipment },
+    });
+    expect(ledger).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          tipo: 'ENTRADA',
+          quantidade: 1,
+          registradoPorId: admin.userId,
+        }),
+        expect.objectContaining({
+          tipo: 'ENTRADA',
+          quantidade: 2,
+          registradoPorId: staff.userId,
+        }),
+        expect.objectContaining({
+          tipo: 'BAIXA',
+          quantidade: 8,
+          registradoPorId: staff.userId,
+        }),
+      ]),
+    );
+  });
+
+  it('serializa baixas definitivas de perda e manutenção sobre o mesmo equipamento', async () => {
+    const f = await fixture();
+    const reservationWithLoss = await reservation(f, 5);
+    await deliver(reservationWithLoss).expect(201);
+    await receive(f, reservationWithLoss, 0, 2).expect(201);
+    const [loss] = await getIncidents(f, reservationWithLoss);
+    const repair = idOf(await maintenance(f, 3).expect(201));
+    await complete(repair, 1, 2).expect(200);
+    const results = await blockedRace(
+      equipmentLock(f),
+      () => writeOff('maintenance', repair, 1, staff),
+      () => writeOff('incidents', loss.id, 1),
+    );
+    expect(results.map(({ status }) => status)).toEqual([201, 201]);
+    const afterFirst = await stock(f);
+    expect(afterFirst).toMatchObject({
+      quantityTotal: 8,
+      lostQuantity: 1,
+      unrecoverableQuantity: 1,
+      immediateAvailable: 6,
+    });
+    const maintenanceRace = await blockedRace(
+      equipmentLock(f),
+      () => writeOff('maintenance', repair, 1, staff),
+      () => writeOff('maintenance', repair, 1),
+    );
+    expect(maintenanceRace.map(({ status }) => status)).toEqual([201, 409]);
+    await writeOff('maintenance', repair, 1, staff).expect(409);
+    expect(await stock(f)).toMatchObject({
+      quantityTotal: 7,
+      unrecoverableQuantity: 0,
+      immediateAvailable: 6,
+    });
+  });
+
+  it('revalida cadastro e reativação de equipamento na disputa pela categoria', async () => {
+    for (const reactivate of [false, true]) {
+      const f = await fixture();
+      const equipment = await db.equipamento.findUniqueOrThrow({
+        where: { id: f.equipment },
+      });
+      await deactivation(f).expect(204);
+      const add = () =>
+        api('post', 'equipment', staff).send({
+          name: 'Equipamento concorrente',
+          characteristics: 'Homologação',
+          categoryId: equipment.categoriaId,
+          dailyRateCents: 1050,
+          initialQuantity: 0,
+        });
+      const reopen = () =>
+        api('patch', 'equipment/' + f.equipment + '/status', staff).send({
+          status: 'ATIVO',
+        });
+      const replies = await blockedRace(
+        Prisma.sql`SELECT id FROM categorias WHERE id=${equipment.categoriaId}::uuid FOR UPDATE`,
+        () =>
+          api('patch', 'categories/' + equipment.categoriaId + '/status').send({
+            status: 'INATIVA',
+          }),
+        reactivate ? reopen : add,
+      );
+      expect(replies.map(({ status }) => status)).toEqual([204, 409]);
+      expect(
+        await db.equipamento.count({
+          where: { categoriaId: equipment.categoriaId, status: 'ATIVO' },
+        }),
+      ).toBe(0);
+    }
+  });
 
   it('serializa manutenção independente, conclusão e conversão concorrentes', async () => {
     const f = await fixture();
@@ -863,7 +986,9 @@ gate('Tratamento operacional no PostgreSQL', () => {
     const recoveries = await blockedRace(equipmentLock(f), recover, recover);
     expect(recoveries.map((item) => item.status)).toEqual([201, 409]);
     const lower = () => writeOff('incidents', loss.id, 2);
-    const reduced = await blockedRace(equipmentLock(f), lower, lower);
+    const reduced = await blockedRace(equipmentLock(f), lower, () =>
+      writeOff('incidents', loss.id, 2, staff),
+    );
     expect(reduced.map((item) => item.status)).toEqual([201, 409]);
     expect(await stock(f)).toMatchObject({
       quantityTotal: 8,
@@ -1161,7 +1286,9 @@ gate('Tratamento operacional no PostgreSQL', () => {
         ['regularizacoes_ocorrencia', 'INSERT'],
         ['ocorrencias', 'UPDATE'],
       ] as const) {
-        await failOn(table, event, () => writeOff('incidents', loss.id, 1));
+        await failOn(table, event, () =>
+          writeOff('incidents', loss.id, 1, staff),
+        );
         expect(
           await db.regularizacaoOcorrencia.count({
             where: { ocorrenciaId: loss.id },
@@ -1179,6 +1306,16 @@ gate('Tratamento operacional no PostgreSQL', () => {
           filteredTotal: 1,
         });
       }
+      await writeOff('maintenance', m, 1, staff).expect(409);
+      await complete(m, 0, 2).expect(200);
+      await failOn('regularizacoes_ocorrencia', 'INSERT', () =>
+        writeOff('maintenance', m, 1, staff),
+      );
+      expect(await stock(f)).toMatchObject({
+        quantityTotal: 10,
+        unrecoverableQuantity: 2,
+        filteredTotal: 1,
+      });
     } finally {
       await db.$executeRaw`DROP FUNCTION ops10_test_failure()`;
     }

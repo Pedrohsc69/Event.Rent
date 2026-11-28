@@ -7,9 +7,9 @@ import { Role, type AuthContext } from '../../common/types/auth-context';
 import { Prisma, StatusCategoria } from '../../generated/prisma/client';
 
 export const canManageInventory = (actor: AuthContext) =>
-  actor.role === Role.Administrator;
+  actor.role === Role.Administrator || actor.role === Role.Employee;
 
-export function requireInventoryAdministrator(actor: AuthContext) {
+export function requireInventoryAccess(actor: AuthContext) {
   if (!canManageInventory(actor)) throw new ForbiddenException();
 }
 

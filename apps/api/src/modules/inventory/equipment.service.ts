@@ -35,7 +35,7 @@ import {
   inventoryWriteFailure,
   literalSearch,
   requireActiveCategory,
-  requireInventoryAdministrator,
+  requireInventoryAccess,
 } from './inventory-policy';
 
 const select = {
@@ -194,7 +194,7 @@ export class EquipmentService {
   }
 
   create(actor: AuthContext, input: CreateEquipment) {
-    requireInventoryAdministrator(actor);
+    requireInventoryAccess(actor);
     if (
       !input.name ||
       !input.characteristics ||
@@ -241,7 +241,7 @@ export class EquipmentService {
   }
 
   update(actor: AuthContext, id: string, input: UpdateEquipment) {
-    requireInventoryAdministrator(actor);
+    requireInventoryAccess(actor);
     const { name, characteristics, categoryId, dailyRateCents } = input;
     if (
       [name, characteristics, categoryId, dailyRateCents].every(
@@ -276,7 +276,7 @@ export class EquipmentService {
   }
 
   changeStatus(actor: AuthContext, id: string, status: StatusEquipamento) {
-    requireInventoryAdministrator(actor);
+    requireInventoryAccess(actor);
     const where = { id, empresaId: actor.companyId };
     return this.prisma
       .$transaction(
@@ -388,7 +388,7 @@ export class EquipmentService {
   }
 
   move(actor: AuthContext, id: string, input: StockMovementDto) {
-    requireInventoryAdministrator(actor);
+    requireInventoryAccess(actor);
     if (
       !input.quantity ||
       (input.type !== TipoMovimentacaoEstoque.AJUSTE && input.quantity < 0)

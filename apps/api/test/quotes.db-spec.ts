@@ -942,7 +942,7 @@ suite('Orçamentos no PostgreSQL real', () => {
       employee,
     )
       .send({ type: 'BAIXA', quantity: 1, reason: 'Teste acesso' })
-      .expect(403);
+      .expect(201);
     await api('get', 'quotes', { ...admin, token: 'inválido' }).expect(401);
     await api('get', 'quotes', pending).expect(403);
     await db.usuario.update({

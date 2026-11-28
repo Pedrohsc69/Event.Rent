@@ -10,7 +10,7 @@ import {
   found,
   lockIncident,
   mutate,
-  requireAdministrator,
+  requireWriteOffAccess,
   type Tx,
 } from './operations.store';
 
@@ -191,7 +191,7 @@ export class RegularizationsService {
     id: string,
     input: QuantityReason,
   ) {
-    requireAdministrator(actor);
+    requireWriteOffAccess(actor);
     return mutate(this.db, async (tx) => {
       const empresaId = actor.companyId;
       let source;
