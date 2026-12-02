@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'EventRent',
-  description: 'Ambiente de desenvolvimento do EventRent',
+  description: 'Sistema de Gestão de Locação de Equipamentos para Eventos.',
 };
 
 export default function RootLayout({
