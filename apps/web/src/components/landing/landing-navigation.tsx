@@ -30,7 +30,7 @@ export function LandingHeader() {
       <div className="landing-container grid grid-cols-[auto_1fr] items-center gap-x-3 gap-y-4 py-4 text-sm font-medium md:min-h-20 md:grid-cols-[1fr_auto_1fr] md:gap-x-8 md:py-0">
         <a href="#inicio" className="w-fit rounded-sm">
           <Image
-            src="/landing/eventrent-horizontal.png"
+            src="/landing/eventrent-horizontal.webp"
             alt="EventRent"
             width={141}
             height={28}
@@ -66,7 +66,7 @@ export function LandingFooter() {
           <div>
             <a href="#inicio" className="inline-flex rounded-sm">
               <Image
-                src="/landing/eventrent-vertical.png"
+                src="/landing/eventrent-vertical.webp"
                 alt="EventRent"
                 width={75}
                 height={59}
