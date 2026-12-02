@@ -9,12 +9,14 @@ import {
   Patch,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import type { AuthContext } from '../../common/types/auth-context';
 import { BusinessSessionGuard, SessionActor } from '../identity/session.guard';
 import { requireEmptyReservationCommand } from '../reservations/reservations.dto';
 import { ReservationsService } from '../reservations/reservations.service';
+import { QuotePdfService } from './quote-pdf.service';
 import {
   CreateQuoteDto,
   QuoteVersionDto,
@@ -30,6 +32,7 @@ export class QuotesController {
   constructor(
     private readonly service: QuotesService,
     private readonly reservations: ReservationsService,
+    private readonly pdf: QuotePdfService,
   ) {}
 
   @Get(':id/availability')
@@ -70,6 +73,21 @@ export class QuotesController {
     @Param('id', ParseUUIDPipe) id: string,
   ) {
     return this.service.detail(actor.companyId, id);
+  }
+
+  @Get(':id/pdf')
+  @Header('Cache-Control', 'private, no-store')
+  @Header('X-Content-Type-Options', 'nosniff')
+  async exportPdf(
+    @SessionActor() actor: AuthContext,
+    @Param('id', ParseUUIDPipe) id: string,
+  ) {
+    const { bytes, filename } = await this.pdf.export(actor.companyId, id);
+    return new StreamableFile(bytes, {
+      type: 'application/pdf',
+      disposition: `attachment; filename="${filename}"`,
+      length: bytes.length,
+    });
   }
 
   @Post()

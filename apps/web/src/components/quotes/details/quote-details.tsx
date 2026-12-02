@@ -6,6 +6,7 @@ import type {
   QuoteDetailsResult,
 } from '@/services/quote-types';
 import { quoteFailureMessage } from '../quote-display';
+import { QuotePdfDownload } from '../quote-pdf-download';
 import { QuoteDateRange, QuoteStatusBadge } from '../quotes-table';
 import { formatQuoteUpdate } from './quote-details-display';
 import { QuoteReservationPanel } from './quote-reservation-panel';
@@ -54,7 +55,12 @@ function QuoteDetailsHeader({ details }: { details?: QuoteData }) {
             </p>
           )}
         </div>
-        {quote && <QuoteReservationPanel quote={quote} />}
+        {quote && (
+          <div className="flex min-w-0 flex-wrap items-start gap-3">
+            <QuoteReservationPanel quote={quote} />
+            <QuotePdfDownload id={quote.id} />
+          </div>
+        )}
       </header>
     </>
   );

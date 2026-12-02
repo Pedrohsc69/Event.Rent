@@ -1,5 +1,7 @@
 import 'dotenv/config';
+import { spawnSync } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { resolve } from 'node:path';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -159,6 +161,47 @@ suite('Orçamentos no PostgreSQL real', () => {
       version: d.quote.version,
       restorePrice,
     });
+
+  async function pdf(quote: Detail, account = admin, query = {}) {
+    const response = await api('get', `quotes/${quote.quote.id}/pdf`, account)
+      .query(query)
+      .buffer(true)
+      .parse((stream, callback) => {
+        const chunks: Buffer[] = [];
+        stream.on('data', (chunk: Buffer) => chunks.push(chunk));
+        stream.once('error', callback);
+        stream.once('end', () => callback(null, Buffer.concat(chunks)));
+      })
+      .expect('Content-Type', 'application/pdf')
+      .expect('Cache-Control', 'private, no-store')
+      .expect('X-Content-Type-Options', 'nosniff')
+      .expect(200);
+    const bytes: Buffer = response.body;
+    const filename = response.header['content-disposition'] as string;
+    expect(filename).toMatch(
+      /^attachment; filename="orc-[a-z0-9-]+-rev-\d+\.pdf"$/,
+    );
+    expect(Number(response.header['content-length'])).toBe(bytes.length);
+    expect(bytes.toString('latin1')).toMatch(/startxref\s+\d+\s+%%EOF\s*$/);
+    const python = process.env.EVENTRENT_PDF_PYTHON;
+    let text: string | undefined;
+    if (python) {
+      const extractor = resolve(
+        __dirname,
+        '../../../scripts/qa/read-quote-pdf.py',
+      );
+      const result = spawnSync(python, [extractor], {
+        input: bytes,
+        encoding: 'utf8',
+      });
+      if (result.error || result.status !== 0)
+        throw result.error ?? new Error(result.stderr);
+      text = (JSON.parse(result.stdout) as string[])
+        .join(' ')
+        .replace(/\s+/g, ' ');
+    }
+    return { filename, text };
+  }
 
   beforeAll(async () => {
     if (
@@ -872,6 +915,163 @@ suite('Orçamentos no PostgreSQL real', () => {
     }
   });
 
+  it('exporta todas as situações em leitura, preservando revisão, versão e reservas', async () => {
+    const group = await fixtures(admin, 'Situações do PDF');
+    const beforeReservations = await db.reserva.count({
+      where: { empresaId: admin.company },
+    });
+    const beforeMovements = await db.movimentacaoEstoque.count({
+      where: { empresaId: admin.company },
+    });
+    for (const [state, transition, label] of [
+      ['draft', [], 'Rascunho'],
+      ['sent', ['send'], 'Enviado'],
+      ['approved', ['send', 'approve'], 'Aprovado'],
+      ['declined', ['send', 'reject'], 'Recusado'],
+      ['cancelled', ['cancel'], 'Cancelado'],
+    ] as const) {
+      let quote = await create([one(group)], group);
+      for (const verb of transition) {
+        await action(quote, verb).expect(200);
+        quote = await read(quote.quote.id);
+      }
+      expect(quote.quote.status).toBe(state);
+      const output = await pdf(quote, state === 'draft' ? admin : employee);
+      expect(output.filename).toContain('-rev-01.pdf');
+      if (output.text !== undefined) {
+        expect(output.text).toContain('Situação: ' + label);
+        if (state === 'draft')
+          expect(output.text).toContain('Documento não definitivo');
+        if (state === 'declined' || state === 'cancelled')
+          expect(output.text).toContain(label.toUpperCase());
+      }
+      expect(await read(quote.quote.id)).toEqual(quote);
+    }
+    expect(
+      await db.reserva.count({ where: { empresaId: admin.company } }),
+    ).toBe(beforeReservations);
+    expect(
+      await db.movimentacaoEstoque.count({
+        where: { empresaId: admin.company },
+      }),
+    ).toBe(beforeMovements);
+  });
+
+  it('isola o PDF por empresa e aplica o guard também à rota binária', async () => {
+    const own = await create([one()]);
+    const other = await create([one(foreign)], foreign, foreignEmployee);
+    const path = (id: string) => `quotes/${id}/pdf`;
+    await http()
+      .get('/api/' + path(own.quote.id))
+      .expect(401);
+    await api('get', path(own.quote.id), {
+      ...admin,
+      token: 'inválido',
+    }).expect(401);
+    await api('get', path(own.quote.id), pending).expect(403);
+    await api('get', path('not-uuid')).expect(400);
+    const missing = await api('get', path(randomUUID())).expect(404);
+    for (const owner of [admin, employee]) {
+      const outside = await api('get', path(other.quote.id), owner)
+        .query({ empresaId: foreignAdmin.company })
+        .expect(404);
+      expect(outside.body).toEqual(missing.body);
+      const legitimate = await pdf(own, owner, {
+        empresaId: foreignAdmin.company,
+        totalCents: 0,
+      });
+      if (legitimate.text !== undefined) {
+        expect(legitimate.text).toContain('Cliente Principal');
+        expect(legitimate.text).not.toContain('Cliente Externo');
+        expect(legitimate.text).toContain('R$ 150,00');
+      }
+    }
+    await api('get', path(own.quote.id), foreignEmployee).expect(404);
+  });
+
+  it('exporta preços, nomes e composição históricos após mudar catálogo e revisão', async () => {
+    const group = await fixtures(admin, 'Histórico PDF');
+    let quote = await create(
+      [{ equipmentId: group.second.id, quantity: 1 }, selectedKit(group, 2)],
+      group,
+    );
+    await change(quote, { notes: 'Marcador de observação interna' }).expect(
+      200,
+    );
+    quote = await read(quote.quote.id);
+    await action(quote, 'send').expect(200);
+    quote = await read(quote.quote.id);
+    await action(quote, 'revise').expect(200);
+    quote = await read(quote.quote.id);
+    await api('patch', 'equipment/' + group.second.id)
+      .send({ dailyRateCents: 20000, name: 'Equipamento renomeado' })
+      .expect(204);
+    await api('patch', 'equipment/' + group.second.id + '/status')
+      .send({ status: 'INATIVO' })
+      .expect(204);
+    await api('patch', 'kits/' + group.kit.id)
+      .send({ items: [{ equipmentId: group.equipment.id, quantity: 3 }] })
+      .expect(204);
+    const output = await pdf(quote);
+    expect(output.filename).toContain('-rev-02.pdf');
+    if (output.text !== undefined) {
+      for (const text of [
+        'R$ 150,00',
+        'R$ 850,00',
+        'Microfone Histórico PDF',
+        '2 por kit · 4 no total',
+        'Revisão 02',
+      ])
+        expect(output.text).toContain(text);
+      for (const text of [
+        'R$ 200,00',
+        'Equipamento renomeado',
+        '3 por kit',
+        'Marcador de observação interna',
+      ])
+        expect(output.text).not.toContain(text);
+    }
+    expect(await read(quote.quote.id)).toEqual(quote);
+  });
+
+  it('lê uma única revisão durante uma edição concorrente e rejeita divergência persistida', async () => {
+    const group = await fixtures(admin, 'Concorrência PDF');
+    let before = await create(
+      [{ ...one(group, 2), unitPriceCents: 10001 }],
+      group,
+    );
+    await action(before, 'send').expect(200);
+    before = await read(before.quote.id);
+    const [download] = await Promise.all([
+      pdf(before),
+      change(before, {
+        lines: [{ id: before.items[0].id, quantity: 3, unitPriceCents: 30001 }],
+      }).expect(200),
+    ]);
+    const after = await read(before.quote.id);
+    expect(after.quote.revision).toBe(2);
+    const original = download.filename.includes('-rev-01.pdf');
+    expect(download.filename).toContain(
+      original ? '-rev-01.pdf' : '-rev-02.pdf',
+    );
+    if (download.text !== undefined) {
+      expect(download.text).toContain(original ? 'R$ 200,02' : 'R$ 900,03');
+      expect(download.text).not.toContain(original ? 'R$ 900,03' : 'R$ 200,02');
+      expect(download.text).toContain(original ? 'Revisão 01' : 'Revisão 02');
+    }
+    const updated = await pdf(after, employee);
+    expect(updated.filename).toContain('-rev-02.pdf');
+    if (updated.text !== undefined) expect(updated.text).toContain('R$ 900,03');
+    await db.orcamento.update({
+      where: { id: after.quote.id },
+      data: { valorTotal: '0.01' },
+    });
+    const response = await api('get', `quotes/${after.quote.id}/pdf`).expect(
+      422,
+    );
+    expect(response.body.message).toBe('quote-pdf-inconsistent');
+  });
+
   it('pagina, busca, filtra e isola listagem, opções e operações para os dois perfis', async () => {
     const group = await fixtures(admin, 'Paginação');
     const own = await create([one(group)], group, employee);
@@ -950,6 +1150,7 @@ suite('Orçamentos no PostgreSQL real', () => {
       data: { status: 'INATIVO' },
     });
     await api('get', 'quotes', employee).expect(401);
+    await api('get', `quotes/${own.quote.id}/pdf`, employee).expect(401);
     await db.empresa.update({
       where: { id: foreignAdmin.company },
       data: { status: 'INATIVA' },

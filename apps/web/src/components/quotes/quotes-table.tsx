@@ -1,4 +1,4 @@
-import { Eye, Filter, Pencil } from 'lucide-react';
+import { Ellipsis, Eye, Filter, Pencil } from 'lucide-react';
 import Link from 'next/link';
 import { RecordBadge, RecordTable } from '@/components/ui/record-table';
 import { IconAction } from '@/components/ui/record-toolbar';
@@ -10,6 +10,7 @@ import type {
   QuoteStatus,
 } from '@/services/quote-types';
 import { canEditQuote, quoteDetailsPath, quoteStatuses } from './quote-display';
+import { QuotePdfDownload } from './quote-pdf-download';
 
 export function QuoteStatusBadge({ status }: { status: QuoteStatus }) {
   const { label, badge } = quoteStatuses[status];
@@ -124,7 +125,7 @@ export function QuotesTable({
               <td className="px-4 py-2.5">
                 <QuoteStatusBadge status={quote.status} />
               </td>
-              <td className="px-4 py-2.5 sm:pr-6">
+              <td className="min-w-36 px-4 py-2.5 sm:pr-6">
                 <div className="flex justify-center">
                   <IconAction
                     label="Visualizar orçamento"
@@ -141,6 +142,13 @@ export function QuotesTable({
                     <Pencil size={16} aria-hidden="true" />
                   </IconAction>
                 </div>
+                <details className="mx-auto w-fit text-center">
+                  <summary className="relative inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-md text-landing-copy hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-landing-blue [&::-webkit-details-marker]:hidden">
+                    <Ellipsis size={17} aria-hidden="true" />
+                    <span className="sr-only">Mais ações do orçamento</span>
+                  </summary>
+                  <QuotePdfDownload id={quote.id} />
+                </details>
               </td>
             </tr>
           );
