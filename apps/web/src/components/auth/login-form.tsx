@@ -135,16 +135,6 @@ export function LoginForm() {
         </div>
       </div>
 
-      <div className="mt-5 flex justify-end">
-        <button
-          type="button"
-          disabled
-          className="h-6 text-xs font-medium text-landing-muted"
-        >
-          Esqueceu sua senha?
-        </button>
-      </div>
-
       <Button
         type="submit"
         disabled={isPending}
